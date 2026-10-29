@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Currency Authenticator & Metal Detection System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #0a0d14;
+      --card-bg: rgba(18, 24, 38, 0.75);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --accent-cyan: #00e5ff;
+      --accent-green: #00e676;
+      --accent-red: #ff1744;
+      --accent-yellow: #ffd600;
+      --text-main: #f0f4f8;
+      --text-muted: #8a99ad;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      font-family: 'Outfit', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+      background-image: 
+        radial-gradient(at 10% 10%, rgba(0, 229, 255, 0.08) 0px, transparent 50%),
+        radial-gradient(at 90% 90%, rgba(0, 230, 118, 0.06) 0px, transparent 50%);
+    }
+
+    header {
+      padding: 1.2rem 2.5rem;
+      border-bottom: 1px solid var(--card-border);
+      background: rgba(10, 13, 20, 0.85);
+      backdrop-filter: blur(16px);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.8rem;
+    }
+
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent-cyan), #0077ff);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.3rem;
+      box-shadow: 0 0 20px rgba(0, 229, 255, 0.4);
+    }
+
+    .brand h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: -0.3px;
+    }
+
+    .brand p {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .header-badge {
+      display: flex;
+      gap: 1rem;
+      align-items: center;
+    }
+
+    .status-pill {
+      font-size: 0.78rem;
+      font-family: 'JetBrains Mono', monospace;
+      padding: 0.35rem 0.85rem;
+      border-radius: 20px;
+      background: rgba(0, 230, 118, 0.12);
+      border: 1px solid rgba(0, 230, 118, 0.3);
+      color: var(--accent-green);
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .dot-live {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-green);
+      box-shadow: 0 0 8px var(--accent-green);
+      animation: pulse 1.8s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+
+    main {
+      flex: 1;
+      padding: 2rem 2.5rem;
+      max-width: 1600px;
+      margin: 0 auto;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 1.8rem;
+    }
+
+    /* Metric Counters */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 1.2rem;
+    }
+
+    .metric-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 1.2rem 1.4rem;
+      backdrop-filter: blur(12px);
+      transition: transform 0.2s, border-color 0.2s;
+    }
+
+    .metric-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(255, 255, 255, 0.18);
+    }
+
+    .metric-title {
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--text-muted);
+      margin-bottom: 0.4rem;
+    }
+
+    .metric-val {
+      font-size: 1.9rem;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    /* Content Layout */
+    .content-grid {
+      display: grid;
+      grid-template-columns: 1.45fr 1fr;
+      gap: 1.6rem;
+    }
+
+    @media (max-width: 1080px) {
+      .content-grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 1.5rem;
+      backdrop-filter: blur(14px);
+    }
+
+    .card-title {
+      font-size: 1.05rem;
+      font-weight: 600;
+      margin-bottom: 1.2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* Video Feed */
+    .feed-container {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #000;
+      aspect-ratio: 4 / 3;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .feed-container img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* Real-Time Detection Summary Panel */
+    .verdict-banner {
+      border-radius: 12px;
+      padding: 1.2rem;
+      margin-bottom: 1.2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border: 1px solid transparent;
+      transition: all 0.3s ease;
+    }
+
+    .verdict-genuine {
+      background: rgba(0, 230, 118, 0.1);
+      border-color: rgba(0, 230, 118, 0.4);
+      color: var(--accent-green);
+    }
+
+    .verdict-fake {
+      background: rgba(255, 23, 68, 0.12);
+      border-color: rgba(255, 23, 68, 0.4);
+      color: var(--accent-red);
+    }
+
+    .verdict-uncertain {
+      background: rgba(255, 214, 0, 0.1);
+      border-color: rgba(255, 214, 0, 0.4);
+      color: var(--accent-yellow);
+    }
+
+    .verdict-title {
+      font-size: 1.45rem;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+    }
+
+    .verdict-sub {
+      font-size: 0.88rem;
+      color: var(--text-main);
+      opacity: 0.85;
+      margin-top: 0.2rem;
+    }
+
+    /* Feature Checklist */
+    .feature-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .feature-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.75rem 1rem;
+      background: rgba(255, 255, 255, 0.025);
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .feature-name {
+      font-size: 0.9rem;
+      color: var(--text-main);
+    }
+
+    .feature-badge {
+      font-size: 0.78rem;
+      font-family: 'JetBrains Mono', monospace;
+      padding: 0.25rem 0.65rem;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+
+    .badge-pass {
+      background: rgba(0, 230, 118, 0.15);
+      color: var(--accent-green);
+      border: 1px solid rgba(0, 230, 118, 0.3);
+    }
+
+    .badge-fail {
+      background: rgba(255, 23, 68, 0.15);
+      color: var(--accent-red);
+      border: 1px solid rgba(255, 23, 68, 0.3);
+    }
+
+    /* Metal Sensor Card */
+    .metal-card {
+      padding: 1.1rem;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border: 1px solid var(--card-border);
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .metal-alert {
+      background: rgba(255, 23, 68, 0.15);
+      border-color: var(--accent-red);
+    }
+
+    .btn {
+      background: linear-gradient(135deg, #0077ff, #00c3ff);
+      color: #fff;
+      border: none;
+      padding: 0.55rem 1.1rem;
+      border-radius: 8px;
+      font-weight: 500;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+
+    .btn:hover { opacity: 0.9; }
+
+    /* History Table */
+    .table-container {
+      overflow-x: auto;
+      margin-top: 0.8rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+      text-align: left;
+    }
+
+    th {
+      padding: 0.75rem 1rem;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--card-border);
+      font-weight: 500;
+      text-transform: uppercase;
+      font-size: 0.72rem;
+      letter-spacing: 0.5px;
+    }
+
+    td {
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      color: var(--text-main);
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    footer {
+      padding: 1.5rem;
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      border-top: 1px solid var(--card-border);
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand">
+      <div class="brand-icon">₹</div>
+      <div>
+        <h1>Smart Currency Authenticator & Metal Detection</h1>
+        <p>Real-Time Edge Computer Vision & Hardware Telemetry</p>
+      </div>
+    </div>
+    <div class="header-badge">
+      <div class="status-pill">
+        <div class="dot-live"></div>
+        LIVE PIPELINE
+      </div>
+      <button class="btn" onclick="toggleMockMetal()">Toggle Mock Metal</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Metric Summary Cards -->
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-title">Current Denomination</div>
+        <div class="metric-val" id="metric-denom">Rs. --</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-title">Authentication Confidence</div>
+        <div class="metric-val" id="metric-conf">--%</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-title">Metal Detector State</div>
+        <div class="metric-val" id="metric-metal" style="color: var(--accent-green);">SHIELD OK</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-title">Pipeline FPS</div>
+        <div class="metric-val" id="metric-fps">--</div>
+      </div>
+    </div>
+
+    <!-- Main Grid -->
+    <div class="content-grid">
+      <!-- Live Video Feed -->
+      <div class="card">
+        <div class="card-title">
+          <span>Live Video Stream & Detection HUD</span>
+          <span style="font-size: 0.8rem; color: var(--text-muted);">Unified ESP32 / Laptop Cam</span>
+        </div>
+        <div class="feed-container">
+          <img src="/video_feed" alt="Live Camera Feed">
+        </div>
+      </div>
+
+      <!-- Real-Time Telemetry & Security Checks -->
+      <div class="card">
+        <div class="card-title">
+          <span>Real-Time Security Analysis</span>
+          <span id="cnn-mode-badge" style="font-size: 0.75rem; color: var(--accent-cyan); font-family: monospace;">HYBRID CNN+CV</span>
+        </div>
+
+        <div id="verdict-banner" class="verdict-banner verdict-uncertain">
+          <div>
+            <div id="verdict-text" class="verdict-title">UNCERTAIN</div>
+            <div id="verdict-sub" class="verdict-sub">Align note within camera frame</div>
+          </div>
+          <div id="verdict-conf" style="font-size: 1.5rem; font-weight: 700;">0%</div>
+        </div>
+
+        <div class="feature-list">
+          <div class="feature-row">
+            <span class="feature-name">Mahatma Gandhi Portrait (Intaglio)</span>
+            <span id="feat-gandhi" class="feature-badge badge-fail">CHECKING</span>
+          </div>
+          <div class="feature-row">
+            <span class="feature-name">Numeral Verification (English & Hindi)</span>
+            <span id="feat-numeral" class="feature-badge badge-fail">CHECKING</span>
+          </div>
+          <div class="feature-row">
+            <span class="feature-name">Security Thread (Vertical Hough)</span>
+            <span id="feat-thread" class="feature-badge badge-fail">CHECKING</span>
+          </div>
+          <div class="feature-row">
+            <span class="feature-name">Intaglio Print Sharpness (Laplacian/FFT)</span>
+            <span id="feat-sharp" class="feature-badge badge-fail">CHECKING</span>
+          </div>
+          <div class="feature-row">
+            <span class="feature-name">Denomination Signature Color Profile</span>
+            <span id="feat-color" class="feature-badge badge-fail">CHECKING</span>
+          </div>
+        </div>
+
+        <div id="metal-card" class="metal-card">
+          <div>
+            <div style="font-weight: 600; font-size: 0.95rem;">Metal Detector Sensor</div>
+            <div id="metal-subtext" style="font-size: 0.8rem; color: var(--text-muted);">Inductive coil / proximity probe</div>
+          </div>
+          <span id="metal-badge" class="feature-badge badge-pass">NO METAL</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Recent Logs Table -->
+    <div class="card">
+      <div class="card-title">
+        <span>Recent Authentication Logs</span>
+        <a href="/api/export_logs" class="btn" style="text-decoration: none; padding: 0.4rem 0.8rem;">Export CSV</a>
+      </div>
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Source</th>
+              <th>Denomination</th>
+              <th>Verdict</th>
+              <th>Confidence</th>
+              <th>Security Thread</th>
+              <th>Sharpness</th>
+              <th>Watermark</th>
+              <th>Metal Alert</th>
+            </tr>
+          </thead>
+          <tbody id="logs-tbody">
+            <tr><td colspan="9" style="text-align:center; color: var(--text-muted);">Loading logs...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    AI-Based Smart Currency Authentication & Metal Detection System &copy; 2026
+  </footer>
+
+  <script>
+    async function updateStatus() {
+      try {
+        const res = await fetch('/api/status');
+        if (!res.ok) return;
+        const data = await res.json();
+
+        // Update Metrics
+        document.getElementById('metric-denom').innerText = data.denomination ? 'Rs. ' + data.denomination : 'Rs. --';
+        document.getElementById('metric-conf').innerText = Math.round(data.confidence * 100) + '%';
+        document.getElementById('metric-fps').innerText = data.fps.toFixed(1);
+
+        // Update Verdict Banner
+        const banner = document.getElementById('verdict-banner');
+        const verdictTitle = document.getElementById('verdict-text');
+        const verdictSub = document.getElementById('verdict-sub');
+        const verdictConf = document.getElementById('verdict-conf');
+
+        banner.className = 'verdict-banner ' + 
+          (data.verdict === 'GENUINE' ? 'verdict-genuine' : (data.verdict === 'FAKE' ? 'verdict-fake' : 'verdict-uncertain'));
+        verdictTitle.innerText = data.verdict;
+        verdictSub.innerText = data.verdict === 'GENUINE' ? `Verified Genuine Rs. ${data.denomination} Note` :
+                               (data.verdict === 'FAKE' ? 'Warning: Counterfeit Signature Detected!' : 'Adjust distance and lighting');
+        verdictConf.innerText = Math.round(data.confidence * 100) + '%';
+
+        // Update Checklist Badges
+        updateBadge('feat-gandhi', data.gandhi_status);
+        updateBadge('feat-numeral', data.numeral_status || Boolean(data.english_numeral));
+        updateBadge('feat-thread', data.thread_status);
+        updateBadge('feat-sharp', data.sharpness_status);
+        updateBadge('feat-color', data.color_score >= 0.35);
+
+        // Metal Status
+        const metalCard = document.getElementById('metal-card');
+        const metalBadge = document.getElementById('metal-badge');
+        const metricMetal = document.getElementById('metric-metal');
+
+        if (data.metal_detected) {
+          metalCard.className = 'metal-card metal-alert';
+          metalBadge.className = 'feature-badge badge-fail';
+          metalBadge.innerText = 'METAL ALERT!';
+          metricMetal.innerText = 'METAL ALERT!';
+          metricMetal.style.color = 'var(--accent-red)';
+        } else {
+          metalCard.className = 'metal-card';
+          metalBadge.className = 'feature-badge badge-pass';
+          metalBadge.innerText = 'NO METAL';
+          metricMetal.innerText = 'SHIELD OK';
+          metricMetal.style.color = 'var(--accent-green)';
+        }
+
+      } catch (err) {
+        console.error("Status fetch error:", err);
+      }
+    }
+
+    function updateBadge(id, passed) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.className = 'feature-badge ' + (passed ? 'badge-pass' : 'badge-fail');
+      el.innerText = passed ? 'PASS' : 'FAIL';
+    }
+
+    async function updateLogs() {
+      try {
+        const res = await fetch('/api/logs');
+        if (!res.ok) return;
+        const rows = await res.json();
+        const tbody = document.getElementById('logs-tbody');
+        if (rows.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color: var(--text-muted);">No logs recorded yet.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = rows.map(r => `
+          <tr>
+            <td>${r.timestamp || ''}</td>
+            <td>${r.source || ''}</td>
+            <td><strong>${r.denomination || ''}</strong></td>
+            <td><span style="color: ${r.verdict === 'GENUINE' ? 'var(--accent-green)' : (r.verdict === 'FAKE' ? 'var(--accent-red)' : 'var(--accent-yellow)')}; font-weight:600;">${r.verdict || ''}</span></td>
+            <td>${r.confidence || ''}</td>
+            <td>${r.thread_status === 'True' || r.thread_status === true ? '<span style="color:var(--accent-green)">PASS</span>' : '<span style="color:var(--accent-red)">FAIL</span>'}</td>
+            <td>${r.sharpness_status === 'True' || r.sharpness_status === true ? '<span style="color:var(--accent-green)">PASS</span>' : '<span style="color:var(--accent-red)">FAIL</span>'}</td>
+            <td>${r.watermark_status === 'True' || r.watermark_status === true ? '<span style="color:var(--accent-green)">PASS</span>' : '<span style="color:var(--accent-red)">FAIL</span>'}</td>
+            <td>${r.metal_detected === 'True' || r.metal_detected === true ? '<span style="color:var(--accent-red); font-weight:bold;">ALERT</span>' : '<span style="color:var(--accent-green)">OK</span>'}</td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        console.error("Logs fetch error:", err);
+      }
+    }
+
+    async function toggleMockMetal() {
+      await fetch('/api/toggle_metal', { method: 'POST' });
+      updateStatus();
+    }
+
+    setInterval(updateStatus, 500);
+    setInterval(updateLogs, 3000);
+    updateStatus();
+    updateLogs();
+  </script>
+</body>
+</html>

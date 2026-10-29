@@ -1,0 +1,38 @@
+# Virtual Environment
+venv/
+env/
+ENV/
+.venv/
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# Logs and Snapshots
+logs/*.csv
+!logs/.gitkeep
+snapshot_*.jpg
+
+# Large Model files (TFLite is kept for edge inference)
+models/*.keras
+models/*.h5
+
+# Generated dataset samples (regenerated automatically by train_model.py)
+dataset/genuine/**/*.jpg
+dataset/fake/*.jpg
+!**/.gitkeep
+
+# OS generated files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE files
+.vscode/
+.idea/
