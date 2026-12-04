@@ -1,7 +1,7 @@
 #ifndef CAMERA_PINS_H
 #define CAMERA_PINS_H
 
-// Pin definition for AI-THINKER ESP32-CAM Module
+// Pin definition for standard AI-THINKER ESP32-CAM Module
 #define PWDN_GPIO_NUM     32
 #define RESET_GPIO_NUM    -1
 #define XCLK_GPIO_NUM      0
@@ -20,9 +20,7 @@
 #define HREF_GPIO_NUM     23
 #define PCLK_GPIO_NUM     22
 
-// Hardware Peripheral Pins on ESP32-CAM (Free when SD-card is unmounted)
-#define METAL_SENSOR_PIN  13    // Digital Input for Inductive / Coil Sensor
-#define BUZZER_PIN        14    // Active Buzzer / Warning Beeper Output
+// On-board LED Pins
 #define ONBOARD_LED_PIN   33    // Built-in Red Indicator LED (Active LOW)
 #define FLASH_LED_PIN      4    // On-board High-Power White Flash LED
 

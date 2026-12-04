@@ -112,12 +112,8 @@ class VoiceAssistant:
         except queue.Full:
             pass
 
-    def announce_authentication(self, verdict: str, denomination: str, metal_detected: bool = False):
+    def announce_authentication(self, verdict: str, denomination: str):
         """Formats and triggers domain-specific announcements for currency authentication."""
-        if metal_detected:
-            self.speak("Alert. Metal detected near currency note.", force=True)
-            return
-
         if verdict == "GENUINE":
             self.speak(f"Genuine {denomination} rupee note.")
         elif verdict == "FAKE":

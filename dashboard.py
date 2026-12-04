@@ -1,7 +1,7 @@
 """
-Flask Web Dashboard for Smart Currency Authentication & Metal Detection System.
-Provides a live video stream, real-time security feature telemetry,
-metal detector alerts, and searchable CSV log history.
+Flask Web Dashboard for Smart Currency Authentication System.
+Provides a live MJPEG video stream, real-time security feature telemetry,
+AI authentication verdicts, and searchable CSV log history.
 """
 
 import os
@@ -17,7 +17,6 @@ from config import AppConfig, DEFAULT_CONFIG, BASE_DIR
 from capture import UnifiedCapture
 from preprocess import NotePreprocessor
 from predict import HybridCurrencyPredictor
-from metal_detector import MetalDetectorClient
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("Dashboard")
@@ -29,7 +28,6 @@ config: AppConfig = DEFAULT_CONFIG
 capture: UnifiedCapture = None
 preprocessor: NotePreprocessor = None
 predictor: HybridCurrencyPredictor = None
-metal_client: MetalDetectorClient = None
 
 # Real-time state cache
 latest_telemetry: Dict[str, any] = {
@@ -40,7 +38,11 @@ latest_telemetry: Dict[str, any] = {
     "sharpness_status": False,
     "watermark_status": False,
     "color_score": 0.0,
-    "metal_detected": False,
+    "gandhi_status": False,
+    "english_numeral": "",
+    "hindi_numeral": "",
+    "numeral_status": False,
+    "source": "ESP32",
     "fps": 0.0,
 }
 
@@ -66,7 +68,6 @@ def generate_frames():
 
         det_result = preprocessor.detect_and_warp(frame)
         pred_result = predictor.predict(det_result.warped_image)
-        metal_detected = metal_client.is_detected()
 
         # Update global telemetry
         latest_telemetry = {
@@ -81,7 +82,7 @@ def generate_frames():
             "english_numeral": pred_result.english_numeral,
             "hindi_numeral": pred_result.hindi_numeral,
             "numeral_status": bool(pred_result.numeral_status),
-            "metal_detected": bool(metal_detected),
+            "source": config.source.upper(),
             "fps": float(current_fps),
         }
 
@@ -99,12 +100,9 @@ def generate_frames():
             cv2.polylines(annotated, [pts], isClosed=True, color=color, thickness=2)
 
         # Header overlay
-        cv2.putText(annotated, f"{pred_result.display_label} | FPS: {current_fps:.1f}", (20, 35),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.70, color, 2)
-
-        if metal_detected:
-            cv2.putText(annotated, "[ALERT: METAL DETECTED]", (20, 75),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.70, (0, 0, 255), 2)
+        header_text = f"{pred_result.display_label} | FPS: {current_fps:.1f} ({config.source.upper()})"
+        cv2.putText(annotated, header_text, (20, 35),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.65, color, 2, cv2.LINE_AA)
 
         # Encode frame to JPEG
         ret_enc, buffer = cv2.imencode('.jpg', annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
@@ -155,19 +153,11 @@ def api_logs():
                     "thread_status": r.get("Thread_Status", ""),
                     "sharpness_status": r.get("Sharpness_Status", ""),
                     "watermark_status": r.get("Watermark_Status", ""),
-                    "metal_detected": r.get("Metal_Detected", ""),
                 })
         return jsonify(rows[-25:][::-1])  # return last 25 entries, newest first
     except Exception as e:
         logger.error("Error reading CSV log: %s", e)
         return jsonify([])
-
-
-@app.route("/api/toggle_metal", methods=["POST"])
-def api_toggle_metal():
-    """Toggles simulated metal detector sensor."""
-    new_state = metal_client.toggle_mock_metal()
-    return jsonify({"success": True, "metal_detected": new_state})
 
 
 @app.route("/api/export_logs")
@@ -185,26 +175,31 @@ def start_dashboard(host: str = "0.0.0.0", port: int = 5000):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Currency Authenticator Web Dashboard")
-    parser.add_argument("--source", default="laptop", choices=["laptop", "esp32"])
-    parser.add_argument("--url", default="http://192.168.1.100:81/stream")
-    parser.add_argument("--metal-url", default="http://192.168.1.100/metal")
-    parser.add_argument("--port", type=int, default=5000)
+    parser.add_argument("--source", default="esp32", choices=["esp32", "laptop"],
+                        help="Video source: 'esp32' (ESP32-CAM stream) or 'laptop' webcam (default: esp32)")
+    parser.add_argument("--url", default="http://192.168.4.1:81/stream",
+                        help="ESP32-CAM MJPEG stream URL (default: http://192.168.4.1:81/stream)")
+    parser.add_argument("--cam-index", type=int, default=0,
+                        help="Webcam device index if source is laptop (default: 0)")
+    parser.add_argument("--port", type=int, default=5000,
+                        help="Web dashboard HTTP port (default: 5000)")
     args = parser.parse_args()
 
     config = AppConfig(
         source=args.source,
+        camera_index=args.cam_index,
         esp32_stream_url=args.url,
-        esp32_metal_url=args.metal_url,
     )
 
     capture = UnifiedCapture(config)
     preprocessor = NotePreprocessor(config)
     predictor = HybridCurrencyPredictor(config)
-    metal_client = MetalDetectorClient(config)
 
     print(f"\n=======================================================")
     print(f" Web Dashboard launched at: http://localhost:{args.port}")
-    print(f" Source: {args.source.upper()}")
+    print(f" Camera Stream Source: {args.source.upper()}")
+    if args.source == "esp32":
+        print(f" ESP32-CAM URL: {args.url}")
     print(f"=======================================================\n")
 
     start_dashboard(port=args.port)

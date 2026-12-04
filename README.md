@@ -1,17 +1,16 @@
-# AI-Based Smart Currency Authentication & Metal Detection System
+# AI-Based Smart Currency Authentication & Camera Stream System
 
-An edge computer vision and embedded IoT system designed to verify the authenticity of Indian Currency Notes (₹10, ₹20, ₹50, ₹100, ₹200, ₹500, ₹2000), detect counterfeit signatures in real time, integrate hardware metal detection sensors, provide voice accessibility for visually impaired users, and stream live telemetry to a modern web dashboard.
+An edge computer vision and IoT system designed to verify the authenticity of Indian Currency Notes (₹10, ₹20, ₹50, ₹100, ₹200, ₹500, ₹2000), detect counterfeit signatures in real time, stream live video from an AI-Thinker ESP32-CAM (or laptop webcam), provide voice accessibility for visually impaired users, and display live telemetry on a modern web dashboard.
 
 ---
 
 ## Key Highlights
 
-- **Dual Video Stream Architecture**: Switch seamlessly between a local laptop/USB webcam and an AI-Thinker ESP32-CAM MJPEG stream (`http://<ESP32_IP>:81/stream`) with auto-reconnection and zero-lag frame buffering.
+- **Live Camera Streaming**: Stream high-frame-rate MJPEG video directly from an AI-Thinker ESP32-CAM (`http://<ESP32_IP>:81/stream`) or local USB/laptop webcam with zero-lag background buffering and automatic reconnect.
 - **Hybrid AI Decision Engine**: Blends deep learning (**MobileNetV2** transfer learning) with classical computer vision security checks (Security Thread Hough detection, Intaglio microprinting sharpness, Watermark gradient variance, and HSV denomination color matching).
-- **Embedded Metal Detection Integration**: Reads an inductive proximity sensor or search coil on the ESP32-CAM GPIO 13, triggers hardware alerts (buzzer & LED), and overlays alerts in real time.
-- **Audio Feedback for Visually Impaired Users**: Low-latency, non-blocking voice synthesizer announces denomination and counterfeit status with intelligent debouncing.
 - **Modern Web Dashboard**: Flask web interface with live MJPEG camera feed, real-time security feature checklist gauges, and historical CSV scan export.
-- **Edge Deployment Ready**: Saves and converts trained models to both native Keras (`.keras`/`.h5`) and quantized **TensorFlow Lite (`.tflite`)** for low-power microcontrollers, Raspberry Pi, or edge gateways.
+- **Audio Feedback for Visually Impaired Users**: Low-latency, non-blocking voice synthesizer announces denomination and counterfeit status with intelligent debouncing.
+- **Edge Deployment Ready**: Saves and converts trained models to both native Keras (`.keras`/`.h5`) and quantized **TensorFlow Lite (`.tflite`)** for microcontrollers, Raspberry Pi, or edge gateways.
 
 ---
 
@@ -19,24 +18,30 @@ An edge computer vision and embedded IoT system designed to verify the authentic
 
 ```
 currency_authenticator/
+├── setup_env.bat              # One-click environment installer for any new Windows laptop
+├── test_images.bat            # One-click batch tester for sample currency images
+├── run_dashboard.bat          # One-click launcher for Web Dashboard (http://localhost:5000)
+├── run_app.bat                # One-click launcher for Desktop HUD viewer
+├── test_image.py              # CLI & batch image evaluation tool with HUD annotations
+├── test_images/               # Sample banknote images (₹10 to ₹2000 & fake notes) for testing
+│   └── output/                # Auto-generated annotated verdict images
 ├── config.py                  # Source selection, URLs, thresholds, and color specs
 ├── capture.py                 # Unified capture (ESP32 stream + webcam, auto-reconnect, zero-lag grabber)
 ├── preprocess.py              # Contour detection, specular glare reduction, and 4-point perspective warp
 ├── features.py                # Classical CV: HSV histogram, vertical Hough thread, watermark, Laplacian/FFT sharpness, LBP texture, ORB
 ├── train_model.py             # MobileNetV2 transfer learning, data augmentation, confusion matrix, .h5 and .tflite export
 ├── predict.py                 # Hybrid inference engine: weighted CNN confidence + classical feature scores
-├── app.py                     # Main real-time HUD loop with bounding box, security checklist, and metal alerts
+├── app.py                     # Main real-time HUD loop with bounding box, security checklist, and camera telemetry
 ├── voice.py                   # Asynchronous text-to-speech assistant for visually impaired users
-├── metal_detector.py          # ESP32 HTTP (/metal) and USB serial client with simulation override
 ├── collect_data.py            # Interactive keypress dataset collection and burst capture tool
 ├── dashboard.py               # Flask web dashboard with live video stream and REST telemetry API
-├── test_system.py             # End-to-end automated verification test suite
 ├── templates/
 │   └── index.html             # Glassmorphism dark-mode web dashboard UI
 ├── firmware/
-│   └── esp32_cam_metal_detector/
-│       ├── esp32_cam_metal_detector.ino  # ESP32-CAM Arduino sketch (Wi-Fi, /stream on 81, /metal on 80)
-│       └── camera_pins.h                 # AI-Thinker pin definitions
+│   └── esp32_cam/
+│       ├── esp32_cam.ino      # High-performance ESP32-CAM video streamer sketch (:81/stream)
+│       └── camera_pins.h      # AI-Thinker pin definitions
+├── HARDWARE_GUIDE.md          # Comprehensive ESP32-CAM FTDI wiring and flashing guide
 ├── dataset/
 │   ├── genuine/{10,20,50,100,200,500,2000}/
 │   ├── fake/
@@ -48,121 +53,119 @@ currency_authenticator/
 │   └── confusion_matrix.png
 ├── logs/
 │   └── authentication_log.csv
-├── requirements.txt
+├── requirements.txt           # Unified Python dependency list
 └── README.md
 ```
 
 ---
 
-## Hardware Architecture & ESP32-CAM Wiring
+## Hardware Setup: AI-Thinker ESP32-CAM
 
-### AI-Thinker ESP32-CAM Pinout Map
+Flashed using Arduino IDE with `firmware/esp32_cam/esp32_cam.ino`.
 
-| Module Pin | Function | Connects To | Notes |
-|---|---|---|---|
-| **5V** | System Power | External 5V DC (>= 1.5A) | Camera requires peak currents during Wi-Fi bursts |
-| **GND** | Ground | Common Circuit Ground | Connect ground of ESP32, FTDI, and sensors |
-| **GPIO 13** | Metal Sensor Input | Sensor Output (D0 / Signal) | Uses internal pull-up (`INPUT_PULLUP`). Active LOW. |
-| **GPIO 14** | Alert Buzzer | Active Buzzer (+) Pin | Driven HIGH when metal or counterfeit detected |
-| **GPIO 4** | White Spotlight LED | On-board Flash LED | Software controllable for high-illumination inspection |
-| **GPIO 33** | Status Indicator LED | On-board Red LED | Active LOW indicator |
-| **U0R (GPIO 3)** | UART RX | FTDI TX Pin | Used for programming and USB-Serial output |
-| **U0T (GPIO 1)** | UART TX | FTDI RX Pin | Used for programming and USB-Serial output |
-| **GPIO 0** | Boot Mode | Connect to GND to flash | Disconnect for normal execution |
+### Pinout & FTDI Programming Map:
+| FTDI Programmer Pin | ESP32-CAM Pin | Purpose |
+|---|---|---|
+| **5V / VCC** | **5V Pin** | Power supply (Use 5V >= 1.5A to prevent brownouts) |
+| **GND** | **GND Pin** | Common ground |
+| **TXD** | **U0R (GPIO 3)** | UART RX |
+| **RXD** | **U0T (GPIO 1)** | UART TX |
+| **GND** | **GPIO 0** | Connect to GND while flashing; disconnect to run |
 
-### Flashing the ESP32-CAM Firmware
-
-1. Install the **ESP32 Board Support Package** in the Arduino IDE (`https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json`).
-2. Open `firmware/esp32_cam_metal_detector/esp32_cam_metal_detector.ino`.
-3. Update your Wi-Fi credentials:
-   ```cpp
-   const char* ssid = "YOUR_WIFI_SSID";
-   const char* password = "YOUR_WIFI_PASSWORD";
-   ```
-4. In the Arduino IDE menu:
-   - **Board**: `AI Thinker ESP32-CAM`
-   - **CPU Frequency**: `240MHz (WiFi/BT)`
-   - **Flash Frequency**: `80MHz`
-   - **Flash Mode**: `QIO`
-   - **Partition Scheme**: `Huge APP (3MB No OTA/1MB SPIFFS)`
-   - **PSRAM**: `Enabled`
-5. Connect **GPIO 0 to GND**, press the **RST** button on the ESP32-CAM, and click **Upload**.
-6. Once uploaded, **disconnect GPIO 0 from GND** and press **RST**. Open the Serial Monitor at `115200` baud to view the assigned IP address:
-   ```
-   Camera Stream URL: http://192.168.1.100:81/stream
-   Metal Sensor JSON: http://192.168.1.100/metal
-   ```
+> [!TIP]
+> See [HARDWARE_GUIDE.md](file:///c:/Users/chara/Desktop/Currency%20Authentication/HARDWARE_GUIDE.md) for full circuit schematics, FTDI wiring diagrams, and troubleshooting tips.
 
 ---
 
-## Software Installation & Quickstart
+### Flashing Firmware in Arduino IDE
 
-### 1. Prerequisites
-- Python 3.10+ (Python 3.10 or 3.12 recommended for TensorFlow)
-- Git
+1. Install ESP32 board package in Arduino IDE: `https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json`
+2. Select Board: `AI Thinker ESP32-CAM`, CPU: `240MHz`, Partition: `Huge APP (3MB No OTA)`, PSRAM: `Enabled`
+3. Update Wi-Fi SSID and password in `firmware/esp32_cam/esp32_cam.ino`.
+4. Connect **GPIO 0 to GND**, press **RST**, and click **Upload**.
+5. Once uploaded, disconnect GPIO 0 from GND and press **RST**. Open Serial Monitor at `115200` baud to view your stream URL (`http://<ESP32_IP>:81/stream`).
 
-### 2. Environment Setup
+---
 
-```bash
-# Clone or navigate to the project directory
-cd "Currency Authentication"
+---
 
-# Create and activate virtual environment
-python -m venv venv
+## Quick Setup for a New Laptop (Transfer Guide)
 
-# Windows
-.\venv\Scripts\activate
+When moving or copying this project to another laptop, follow these simple steps:
 
-# Linux / macOS
-source venv/bin/activate
+### 1. Prerequisites on the New Laptop
+- Install **Python 3.10** or **Python 3.11** (64-bit) from [python.org](https://www.python.org/downloads/).
+- **CRITICAL**: During Python installation, check the box: **`Add python.exe to PATH`**.
 
-# Install dependencies
-pip install -r requirements.txt
-```
-
-### 3. Verify System
-
-Run the automated verification suite:
-```bash
-python test_system.py
-```
+### 2. Automatic One-Click Setup
+1. Copy or transfer the `Currency Authentication` folder to the new laptop.
+2. Open the folder and double-click:
+   ```cmd
+   setup_env.bat
+   ```
+   *This script automatically:*
+   - Checks that Python is in your PATH.
+   - Creates a dedicated, isolated virtual environment (`venv`).
+   - Upgrades `pip` and installs all dependencies from `requirements.txt`.
+   - Runs an automatic verification test to confirm all libraries (`OpenCV`, `TensorFlow`, `Flask`, `PIL`, `pyttsx3`, `pywin32`) load properly.
 
 ---
 
 ## Running the Applications
 
-### A. Main Real-Time Desktop Application (OpenCV HUD)
-
-#### Run with Laptop / USB Webcam:
-```bash
-python app.py --source laptop
-```
-
-#### Run with ESP32-CAM MJPEG Stream:
-```bash
-python app.py --source esp32 --url http://192.168.1.100:81/stream --metal-url http://192.168.1.100/metal
-```
-
-#### Key Controls inside HUD Window:
-- `Q` or `ESC`: Quit application
-- `V`: Toggle voice audio synthesizer on / off
-- `M`: Toggle simulated metal detector sensor (ideal for testing alerts without hardware)
-- `D`: Toggle debug edge mask & contour analysis window
-- `S`: Save instantaneous snapshot with HUD annotations
+### 1. One-Click Launchers (Recommended)
+- **Live Camera - ESP32-CAM**: Double-click `run_cam_esp32.bat` (or `run_app.bat`) to stream from `http://192.168.4.1:81/stream`.
+- **Live Camera - Laptop Webcam**: Double-click `run_cam_laptop.bat` to test with your built-in laptop / USB webcam.
+- **Web Dashboard**: Double-click `run_dashboard.bat` (opens `http://localhost:5000` with live gauges and video feed).
+- **Offline Image Test Suite**: Double-click `test_images.bat` (evaluates all notes in `test_images/` without needing a camera).
+- **Process New Downloaded Notes**: Double-click `process_downloaded.bat` (splits new dual-sided images into front & back).
 
 ---
 
-### B. Web Dashboard
-
-Launch the web dashboard on port 5000:
+### 2. Testing Images Offline (No Camera Required)
 ```bash
-# Using laptop webcam
-python dashboard.py --source laptop --port 5000
+# Test all images in test_images/ and save annotated overlays:
+python test_image.py
 
-# Using ESP32-CAM stream
-python dashboard.py --source esp32 --url http://192.168.1.100:81/stream --port 5000
+# Test a specific image:
+python test_image.py --image test_images/sample_500_rupees.jpg
+
+# Show interactive OpenCV window for each test image:
+python test_image.py --show
+```
+*Results with security checklists and banners are automatically saved to `test_images/output/`.*
+
+---
+
+### 3. Manual Command-Line Usage
+
+#### A. Web Dashboard (Flask)
+```bash
+# Activate virtual environment
+.\venv\Scripts\activate
+
+# Run with ESP32-CAM stream (Default)
+python dashboard.py --source esp32 --url http://192.168.4.1:81/stream --port 5000
+
+# Run with Laptop / USB Webcam
+python dashboard.py --source laptop --port 5000
 ```
 Open your browser and navigate to: **`http://localhost:5000`**
+
+#### B. Main Real-Time Desktop Application (OpenCV HUD)
+```bash
+# Run with ESP32-CAM stream (Default)
+python app.py --source esp32 --url http://192.168.4.1:81/stream
+
+# Run with Laptop / USB Webcam
+python app.py --source laptop
+```
+
+**Key Controls inside HUD Window:**
+- `Q` or `ESC`: Quit application
+- `V`: Toggle voice audio synthesizer on / off
+- `D`: Toggle debug edge mask & contour analysis window
+- `S`: Save instantaneous snapshot with HUD annotations
 
 ---
 
@@ -207,7 +210,6 @@ python train_model.py --epochs 15 --batch-size 16
 | **Microprinting & Intaglio Sharpness** | Laplacian Variance & 2D FFT Spectral Energy | Raised intaglio ink produces high-frequency edge energy ($\ge 65.0$), counterfeit photocopies are blurred |
 | **Mahatma Gandhi Watermark** | Gradient Standard Deviation in Oval ROI | Nuanced subtle multitone portrait gradients without opaque printed edges |
 | **Deep Learning Classifier** | MobileNetV2 CNN Transfer Learning | Softmax probability over 8 classes (7 denominations + 1 fake class) |
-| **Metal Detector Sensor** | Hardware Inductive Probe / Search Coil | Detects metal foil, security strips, or concealed counterfeit coins |
 
 ### Hybrid Decision Formula
 
@@ -240,4 +242,4 @@ Where:
 
 ## License & Credits
 
-Developed as part of the **AI-Based Smart Currency Authentication & Metal Detection System**. Designed for edge deployment, embedded robotics, and accessibility for visually impaired individuals.
+Developed as part of the **AI-Based Smart Currency Authentication & Camera Stream System**. Designed for edge deployment, embedded robotics, and accessibility for visually impaired individuals.

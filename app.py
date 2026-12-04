@@ -1,10 +1,12 @@
 """
-Main Real-Time Application Loop for AI-Based Smart Currency Authentication & Metal Detection System.
-
-Usage:
-  python app.py --source laptop
-  python app.py --source esp32 --url http://192.168.1.100:81/stream
-  python app.py --source esp32 --url http://192.168.1.100:81/stream --metal-url http://192.168.1.100/metal
+Main Real-Time Currency Authentication Application.
+Integrates:
+  - Video Capture from ESP32-CAM MJPEG stream or Laptop Webcam
+  - Dynamic currency note detection and 4-point perspective rectification
+  - Hybrid Deep Learning (MobileNetV2) + Classical CV Feature Verification
+  - Real-time Heads-Up Display (HUD) with live visual feedback
+  - Speech synthesis for accessibility
+  - CSV authentication logging
 """
 
 import os
@@ -22,7 +24,6 @@ from capture import UnifiedCapture
 from preprocess import NotePreprocessor, DetectionResult
 from predict import HybridCurrencyPredictor, PredictionResult
 from voice import VoiceAssistant
-from metal_detector import MetalDetectorClient
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("App")
@@ -31,7 +32,7 @@ logger = logging.getLogger("App")
 class CurrencyAuthenticatorApp:
     """
     Main application orchestrator coordinating video capture, image rectification,
-    hybrid inference, hardware metal telemetry, HUD rendering, and voice feedback.
+    hybrid inference, HUD rendering, and voice feedback.
     """
 
     def __init__(self, config: AppConfig):
@@ -48,9 +49,6 @@ class CurrencyAuthenticatorApp:
 
         logger.info("Initializing Voice Assistant...")
         self.voice = VoiceAssistant(self.config)
-
-        logger.info("Initializing Metal Detector Sensor Client...")
-        self.metal_client = MetalDetectorClient(self.config)
 
         # Logging CSV setup
         self.log_file = self.config.log_file
@@ -73,10 +71,10 @@ class CurrencyAuthenticatorApp:
                 writer.writerow([
                     "Timestamp", "Source", "Denomination", "Verdict",
                     "Confidence", "Thread_Status", "Sharpness_Status",
-                    "Watermark_Status", "Color_Score", "Metal_Detected"
+                    "Watermark_Status", "Color_Score"
                 ])
 
-    def log_result(self, pred: PredictionResult, metal_detected: bool):
+    def log_result(self, pred: PredictionResult):
         """Logs authenticated event to CSV with debouncing."""
         now = time.time()
         # Log when verdict changes or after 3 seconds of sustained detection
@@ -97,15 +95,14 @@ class CurrencyAuthenticatorApp:
                         pred.thread_status,
                         pred.sharpness_status,
                         pred.watermark_status,
-                        f"{pred.color_score:.2f}",
-                        metal_detected
+                        f"{pred.color_score:.2f}"
                     ])
             except Exception as e:
                 logger.error("Failed to write to CSV log: %s", e)
 
-    def draw_hud(self, frame: np.ndarray, det: DetectionResult, pred: PredictionResult, metal_detected: bool) -> np.ndarray:
+    def draw_hud(self, frame: np.ndarray, det: DetectionResult, pred: PredictionResult) -> np.ndarray:
         """
-        Renders a state-of-the-art heads-up display overlay on top of the live camera feed.
+        Renders a heads-up display overlay on top of the live camera feed.
         """
         h, w = frame.shape[:2]
         canvas = frame.copy()
@@ -117,7 +114,7 @@ class CurrencyAuthenticatorApp:
         cv2.addWeighted(banner_overlay, 0.85, canvas, 0.15, 0, canvas)
         cv2.line(canvas, (0, banner_h), (w, banner_h), (50, 60, 75), 1)
 
-        cv2.putText(canvas, "AI SMART CURRENCY AUTHENTICATOR & METAL DETECTOR", (16, 32),
+        cv2.putText(canvas, "AI SMART CURRENCY AUTHENTICATOR", (16, 32),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.58, (240, 240, 240), 2, cv2.LINE_AA)
 
         source_label = f"SOURCE: {self.config.source.upper()} | FPS: {self.fps:.1f}"
@@ -194,25 +191,23 @@ class CurrencyAuthenticatorApp:
             draw_item("Detail Sharpness (Intaglio)", pred.sharpness_status, 114)
             draw_item(f"Color ({pred.color_score*100:.0f}%)", pred.color_score >= 0.35, 138)
 
-        # 5. Metal Detection Alert Badge (Top-Right under banner)
+        # 5. Camera Status Badge (Top-Right under banner)
         badge_w, badge_h = 240, 55
         badge_x = w - badge_w - 16
         badge_y = banner_h + 16
         b_sub = canvas[badge_y:badge_y+badge_h, badge_x:badge_x+badge_w]
         if b_sub.shape[0] == badge_h and b_sub.shape[1] == badge_w:
             b_overlay = b_sub.copy()
-            bg_color = (15, 15, 120) if metal_detected else (15, 45, 20)
-            border_color = (0, 0, 255) if metal_detected else (0, 200, 100)
+            bg_color = (15, 30, 45)
+            border_color = (0, 200, 255)
             cv2.rectangle(b_overlay, (0, 0), (badge_w, badge_h), bg_color, -1)
             cv2.addWeighted(b_overlay, 0.90, b_sub, 0.10, 0, b_sub)
-            cv2.rectangle(canvas, (badge_x, badge_y), (badge_x + badge_w, badge_y + badge_h), border_color, 2)
+            cv2.rectangle(canvas, (badge_x, badge_y), (badge_x + badge_w, badge_y + badge_h), border_color, 1)
 
-            metal_title = "METAL DETECTED!" if metal_detected else "NO METAL DETECTED"
-            metal_sub = "Coil / Proximity Alert" if metal_detected else "Inductive Sensor: Normal"
-            cv2.putText(canvas, metal_title, (badge_x + 12, badge_y + 24),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 2, cv2.LINE_AA)
-            cv2.putText(canvas, metal_sub, (badge_x + 12, badge_y + 44),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.40, (200, 200, 200), 1, cv2.LINE_AA)
+            cv2.putText(canvas, "LIVE CAMERA STREAM", (badge_x + 12, badge_y + 24),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 220, 255), 1, cv2.LINE_AA)
+            cv2.putText(canvas, f"Mode: {self.config.source.upper()} (640x480)", (badge_x + 12, badge_y + 44),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.38, (180, 200, 220), 1, cv2.LINE_AA)
 
         # 6. Canonical Warped View Thumbnail (Bottom-Right)
         th_w, th_h = 220, 100
@@ -225,7 +220,7 @@ class CurrencyAuthenticatorApp:
                     cv2.FONT_HERSHEY_SIMPLEX, 0.38, (0, 255, 255), 1)
 
         # 7. Bottom Navigation Instructions Bar
-        cv2.putText(canvas, "[Q]: Quit  |  [V]: Toggle Voice  |  [M]: Mock Metal  |  [D]: Debug  |  [S]: Snapshot",
+        cv2.putText(canvas, "[Q]: Quit  |  [V]: Toggle Voice  |  [D]: Debug  |  [S]: Snapshot",
                     (16, h - 14), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (170, 175, 185), 1, cv2.LINE_AA)
 
         return canvas
@@ -258,19 +253,16 @@ class CurrencyAuthenticatorApp:
                 # 4. Run hybrid prediction
                 pred_result = self.predictor.predict(det_result.warped_image)
 
-                # 5. Read metal detector sensor state
-                metal_detected = self.metal_client.is_detected()
-
-                # 6. Trigger voice alert if necessary
+                # 5. Trigger voice alert if necessary
                 self.voice.announce_authentication(
-                    pred_result.verdict, pred_result.denomination, metal_detected
+                    pred_result.verdict, pred_result.denomination
                 )
 
-                # 7. Log to CSV
-                self.log_result(pred_result, metal_detected)
+                # 6. Log to CSV
+                self.log_result(pred_result)
 
-                # 8. Render HUD
-                hud_frame = self.draw_hud(frame, det_result, pred_result, metal_detected)
+                # 7. Render HUD
+                hud_frame = self.draw_hud(frame, det_result, pred_result)
 
                 # Display Debug Edge Mask window if toggled
                 if self.debug_mode:
@@ -278,7 +270,7 @@ class CurrencyAuthenticatorApp:
 
                 cv2.imshow(window_name, hud_frame)
 
-                # 9. Handle Keypresses
+                # 8. Handle Keypresses
                 key = cv2.waitKey(1) & 0xFF
                 if key in (ord('q'), 27):  # q or ESC
                     logger.info("Exit key pressed. Terminating.")
@@ -286,9 +278,6 @@ class CurrencyAuthenticatorApp:
                 elif key in (ord('v'), ord('V')):
                     self.voice.set_enabled(not self.voice.enabled)
                     logger.info("Voice Assistant enabled: %s", self.voice.enabled)
-                elif key in (ord('m'), ord('M')):
-                    new_val = self.metal_client.toggle_mock_metal()
-                    logger.info("Mock metal sensor toggled to: %s", new_val)
                 elif key in (ord('d'), ord('D')):
                     self.debug_mode = not self.debug_mode
                     if not self.debug_mode:
@@ -305,21 +294,18 @@ class CurrencyAuthenticatorApp:
         finally:
             self.capture.release()
             self.voice.stop()
-            self.metal_client.stop()
             cv2.destroyAllWindows()
             logger.info("Application cleanly shut down.")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="AI-Based Smart Currency Authentication & Metal Detection System")
-    parser.add_argument("--source", default="laptop", choices=["laptop", "esp32"],
-                        help="Video source: 'laptop' webcam or 'esp32' CAM stream")
-    parser.add_argument("--url", default="http://192.168.1.100:81/stream",
-                        help="ESP32-CAM MJPEG stream URL")
-    parser.add_argument("--metal-url", default="http://192.168.1.100/metal",
-                        help="ESP32 metal detector HTTP endpoint")
+    parser = argparse.ArgumentParser(description="AI-Based Smart Currency Authentication System")
+    parser.add_argument("--source", default="esp32", choices=["esp32", "laptop"],
+                        help="Video source: 'esp32' (ESP32-CAM stream) or 'laptop' webcam (default: esp32)")
+    parser.add_argument("--url", default="http://192.168.4.1:81/stream",
+                        help="ESP32-CAM MJPEG stream URL (default: http://192.168.4.1:81/stream)")
     parser.add_argument("--cam-index", type=int, default=0,
-                        help="Webcam device index (default: 0)")
+                        help="Webcam device index if source is laptop (default: 0)")
     parser.add_argument("--no-voice", action="store_true",
                         help="Disable voice speech feedback")
     args = parser.parse_args()
@@ -328,7 +314,6 @@ def main():
         source=args.source,
         camera_index=args.cam_index,
         esp32_stream_url=args.url,
-        esp32_metal_url=args.metal_url,
         enable_voice=not args.no_voice,
     )
 

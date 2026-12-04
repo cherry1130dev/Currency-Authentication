@@ -1,5 +1,5 @@
 """
-Configuration module for AI-Based Smart Currency Authentication and Metal Detection System.
+Configuration module for AI-Based Smart Currency Authentication & Camera Stream System.
 Centralizes video source parameters, feature thresholds, denomination specifications,
 model paths, and audio/logging options.
 """
@@ -124,11 +124,10 @@ DENOMINATION_SPECS: Dict[str, dict] = {
 
 @dataclass
 class AppConfig:
-    # Video Source
-    source: str = "laptop"  # 'laptop' or 'esp32'
+    # Video & Camera Source Options
+    source: str = "esp32"  # 'esp32' (ESP32-CAM stream) or 'laptop' (webcam)
     camera_index: int = 0
-    esp32_stream_url: str = "http://192.168.1.100:81/stream"
-    esp32_metal_url: str = "http://192.168.1.100/metal"
+    esp32_stream_url: str = "http://192.168.4.1:81/stream"
     serial_port: str = "COM3"
     serial_baud: int = 115200
 
