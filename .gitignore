@@ -14,10 +14,11 @@ build/
 dist/
 *.egg-info/
 
-# Logs and Snapshots
+# Logs, Snapshots, and Saved Camera IP
 logs/*.csv
 !logs/.gitkeep
 snapshot_*.jpg
+esp32_config.json
 
 # Large Model files (TFLite is kept for edge inference)
 models/*.keras

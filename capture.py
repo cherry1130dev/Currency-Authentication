@@ -392,6 +392,15 @@ class UnifiedCapture:
         with self._lock:
             return self._is_connected
 
+    def get_status_info(self) -> dict:
+        """Returns current connection state, active endpoint, and last error."""
+        with self._lock:
+            return {
+                "connected": self._is_connected,
+                "active_url": self._active_url,
+                "last_error": self._last_error,
+            }
+
     def release(self):
         """Stops the worker thread and releases video capture hardware."""
         self._running = False

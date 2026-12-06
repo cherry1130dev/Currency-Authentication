@@ -301,6 +301,49 @@
       background: rgba(0, 229, 255, 0.04);
     }
 
+    /* ESP32 IP Configuration Panel */
+    .cam-config-panel {
+      margin-top: 1rem;
+      padding: 0.95rem 1.05rem;
+      border-radius: 10px;
+      border: 1px solid var(--card-border);
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    .cam-config-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+    }
+
+    .cam-select, .cam-input {
+      background: rgba(11, 15, 25, 0.85);
+      color: var(--text-main);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      padding: 0.55rem 0.75rem;
+      font-size: 0.85rem;
+      outline: none;
+    }
+
+    .cam-input {
+      flex: 1;
+      min-width: 210px;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .cam-select:focus, .cam-input:focus {
+      border-color: var(--accent-cyan);
+    }
+
+    .cam-config-msg {
+      margin-top: 0.55rem;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
     .btn {
       background: linear-gradient(135deg, #0077ff, #00c3ff);
       color: #fff;
@@ -408,7 +451,30 @@
           <span style="font-size: 0.8rem; color: var(--text-muted);">ESP32-CAM / Webcam Stream</span>
         </div>
         <div class="feed-container">
-          <img src="/video_feed" alt="Live Camera Feed">
+          <img id="live-video-img" src="/video_feed" alt="Live Camera Feed">
+        </div>
+
+        <div class="cam-config-panel">
+          <div style="font-size: 0.82rem; font-weight: 600; color: var(--accent-cyan); margin-bottom: 0.55rem;">
+            ESP32-CAM IP & Camera Source (Saved Automatically)
+          </div>
+          <div class="cam-config-row">
+            <select id="cam-source-select" class="cam-select">
+              <option value="esp32" {% if saved_source == 'esp32' %}selected{% endif %}>ESP32-CAM</option>
+              <option value="laptop" {% if saved_source == 'laptop' %}selected{% endif %}>Laptop Webcam</option>
+            </select>
+            <input
+              id="esp32-ip-input"
+              class="cam-input"
+              type="text"
+              value="{{ saved_esp32_url }}"
+              placeholder="Enter ESP32 IP (e.g. 172.29.97.205)"
+            >
+            <button id="save-cam-btn" class="btn" type="button" onclick="saveCameraConfig()">Save &amp; Connect</button>
+          </div>
+          <div id="cam-config-msg" class="cam-config-msg">
+            Active saved endpoint: {{ saved_esp32_url if saved_source == 'esp32' else 'Laptop Webcam' }}
+          </div>
         </div>
       </div>
 
@@ -527,8 +593,19 @@
         updateBadge('feat-sharp', data.sharpness_status);
         updateBadge('feat-color', data.color_score >= 0.35);
 
-        // Stream Status Badge
+        // Stream Status Badge & Subtext
         const streamBadge = document.getElementById('stream-badge');
+        const streamSubtext = document.getElementById('stream-subtext');
+        if (streamSubtext) {
+          if (data.source === 'LAPTOP') {
+            streamSubtext.innerText = 'Source: Laptop / USB Webcam';
+          } else {
+            const target = data.active_url || data.esp32_stream_url || 'ESP32-CAM';
+            streamSubtext.innerText = data.last_error && !data.connected
+              ? `${target} (${data.last_error})`
+              : `Stream: ${target}`;
+          }
+        }
         if (data.fps > 0) {
           streamBadge.className = 'feature-badge badge-pass';
           streamBadge.innerText = 'ONLINE (' + data.fps.toFixed(0) + ' FPS)';
@@ -540,6 +617,86 @@
       } catch (err) {
         console.error("Status fetch error:", err);
       }
+    }
+
+    async function loadCameraConfig() {
+      try {
+        const res = await fetch('/api/camera_config');
+        if (!res.ok) return;
+        const cfg = await res.json();
+        const selectEl = document.getElementById('cam-source-select');
+        const inputEl = document.getElementById('esp32-ip-input');
+        const msgEl = document.getElementById('cam-config-msg');
+        if (selectEl && cfg.source) selectEl.value = cfg.source;
+        if (inputEl && cfg.esp32_stream_url) inputEl.value = cfg.esp32_stream_url;
+        if (msgEl) {
+          msgEl.innerText = cfg.source === 'laptop'
+            ? 'Saved mode: Laptop Webcam (ESP32 URL saved: ' + cfg.esp32_stream_url + ')'
+            : 'Saved ESP32 URL: ' + cfg.esp32_stream_url;
+        }
+      } catch (err) {
+        console.error("Failed to fetch camera config:", err);
+      }
+    }
+
+    async function saveCameraConfig() {
+      const selectEl = document.getElementById('cam-source-select');
+      const inputEl = document.getElementById('esp32-ip-input');
+      const msgEl = document.getElementById('cam-config-msg');
+      const btn = document.getElementById('save-cam-btn');
+
+      const source = selectEl ? selectEl.value : 'esp32';
+      const esp32Url = inputEl ? inputEl.value.trim() : '';
+
+      if (btn) btn.disabled = true;
+      if (msgEl) {
+        msgEl.style.color = 'var(--accent-cyan)';
+        msgEl.innerText = 'Saving & switching camera stream...';
+      }
+
+      try {
+        const res = await fetch('/api/camera_config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source: source, esp32_url: esp32Url })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          if (msgEl) {
+            msgEl.style.color = 'var(--accent-red)';
+            msgEl.innerText = data.error || 'Failed to save IP configuration.';
+          }
+          return;
+        }
+
+        if (inputEl && data.esp32_stream_url) {
+          inputEl.value = data.esp32_stream_url;
+        }
+        if (msgEl) {
+          msgEl.style.color = 'var(--accent-green)';
+          msgEl.innerText = data.source === 'laptop'
+            ? 'Saved! Switched to Laptop Webcam.'
+            : 'Saved! Connecting to ' + data.esp32_stream_url;
+        }
+        updateStatus();
+      } catch (err) {
+        if (msgEl) {
+          msgEl.style.color = 'var(--accent-red)';
+          msgEl.innerText = 'Error saving configuration: ' + err.message;
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    const ipInputEl = document.getElementById('esp32-ip-input');
+    if (ipInputEl) {
+      ipInputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          saveCameraConfig();
+        }
+      });
     }
 
     function updateBadge(id, passed) {
@@ -579,6 +736,7 @@
 
     setInterval(updateStatus, 500);
     setInterval(updateLogs, 3000);
+    loadCameraConfig();
     updateStatus();
     updateLogs();
   </script>
