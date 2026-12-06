@@ -358,6 +358,24 @@
 
     .btn:hover { opacity: 0.9; }
 
+    .btn-flash-off {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: var(--text-main);
+    }
+
+    .btn-flash-on {
+      background: linear-gradient(135deg, #f59e0b, #fbbf24);
+      color: #0b0f19;
+      font-weight: 700;
+      box-shadow: 0 0 14px rgba(251, 191, 36, 0.45);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
     /* History Table */
     .table-container {
       width: 100%;
@@ -448,7 +466,7 @@
       <div class="card">
         <div class="card-title">
           <span>Live Video Stream & Detection HUD</span>
-          <span style="font-size: 0.8rem; color: var(--text-muted);">ESP32-CAM / Webcam Stream</span>
+          <button id="flash-toggle-btn" class="btn btn-flash-off" type="button" onclick="toggleFlash()">Flash LED: OFF</button>
         </div>
         <div class="feed-container">
           <img id="live-video-img" src="/video_feed" alt="Live Camera Feed">
@@ -614,8 +632,74 @@
           streamBadge.innerText = 'WAITING';
         }
 
+        updateFlashButton(Boolean(data.flash_on), data.source || 'ESP32');
+
       } catch (err) {
         console.error("Status fetch error:", err);
+      }
+    }
+
+    let currentFlashOn = false;
+    let flashBusy = false;
+
+    function updateFlashButton(isOn, source) {
+      if (flashBusy) return;
+      currentFlashOn = Boolean(isOn);
+      const btn = document.getElementById('flash-toggle-btn');
+      if (!btn) return;
+      if (source === 'LAPTOP') {
+        btn.disabled = true;
+        btn.className = 'btn btn-flash-off';
+        btn.innerText = 'Flash LED: N/A';
+        return;
+      }
+      btn.disabled = false;
+      if (currentFlashOn) {
+        btn.className = 'btn btn-flash-on';
+        btn.innerText = 'Flash LED: ON';
+      } else {
+        btn.className = 'btn btn-flash-off';
+        btn.innerText = 'Flash LED: OFF';
+      }
+    }
+
+    async function toggleFlash() {
+      const btn = document.getElementById('flash-toggle-btn');
+      const msgEl = document.getElementById('cam-config-msg');
+      const targetState = !currentFlashOn;
+
+      flashBusy = true;
+      if (btn) btn.disabled = true;
+
+      try {
+        const res = await fetch('/api/flash', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ state: targetState })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          if (msgEl) {
+            msgEl.style.color = 'var(--accent-red)';
+            msgEl.innerText = data.error || 'Failed to toggle Flash LED.';
+          }
+          return;
+        }
+        currentFlashOn = Boolean(data.flash_on);
+        flashBusy = false;
+        updateFlashButton(currentFlashOn, 'ESP32');
+        if (msgEl) {
+          msgEl.style.color = 'var(--accent-green)';
+          msgEl.innerText = 'ESP32 Flash LED turned ' + (currentFlashOn ? 'ON' : 'OFF') + '.';
+        }
+      } catch (err) {
+        if (msgEl) {
+          msgEl.style.color = 'var(--accent-red)';
+          msgEl.innerText = 'Flash control error: ' + err.message;
+        }
+      } finally {
+        flashBusy = false;
+        if (btn) btn.disabled = false;
       }
     }
 

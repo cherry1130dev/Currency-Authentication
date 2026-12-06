@@ -14,6 +14,7 @@ import threading
 from urllib.parse import urlparse
 from typing import Dict, Tuple
 import cv2
+import requests
 from flask import Flask, render_template, Response, jsonify, send_file, request
 
 from config import AppConfig, DEFAULT_CONFIG, BASE_DIR
@@ -34,6 +35,7 @@ capture: UnifiedCapture = None
 capture_lock = threading.Lock()
 preprocessor: NotePreprocessor = None
 predictor: HybridCurrencyPredictor = None
+flash_state: bool = False
 
 # Real-time state cache
 latest_telemetry: Dict[str, any] = {
@@ -51,6 +53,7 @@ latest_telemetry: Dict[str, any] = {
     "source": "ESP32",
     "fps": 0.0,
     "connected": False,
+    "flash_on": False,
     "esp32_stream_url": DEFAULT_CONFIG.esp32_stream_url,
     "active_url": DEFAULT_CONFIG.esp32_stream_url,
 }
@@ -156,6 +159,7 @@ def generate_frames():
         if not ret:
             latest_telemetry["fps"] = 0.0
             latest_telemetry["connected"] = False
+            latest_telemetry["flash_on"] = flash_state
             latest_telemetry["source"] = active_cfg.source.upper()
             latest_telemetry["esp32_stream_url"] = active_cfg.esp32_stream_url
             latest_telemetry["active_url"] = cap_info["active_url"]
@@ -191,6 +195,7 @@ def generate_frames():
             "source": active_cfg.source.upper(),
             "fps": float(current_fps),
             "connected": True,
+            "flash_on": flash_state,
             "esp32_stream_url": active_cfg.esp32_stream_url,
             "active_url": cap_info["active_url"],
         }
@@ -249,6 +254,7 @@ def api_status():
     snapshot = dict(latest_telemetry)
     snapshot["source"] = active_cfg.source.upper()
     snapshot["esp32_stream_url"] = active_cfg.esp32_stream_url
+    snapshot["flash_on"] = flash_state
     if active_cap is not None:
         info = active_cap.get_status_info()
         snapshot["connected"] = info["connected"]
@@ -257,10 +263,67 @@ def api_status():
     return jsonify(snapshot)
 
 
+@app.route("/api/flash", methods=["POST"])
+def api_flash():
+    """Toggles or sets the ESP32-CAM Flash LED (GPIO 4) over HTTP port 80."""
+    global flash_state
+    with capture_lock:
+        active_cfg = config
+
+    if active_cfg.source != "esp32":
+        return jsonify({"error": "Flash LED is only available when ESP32-CAM source is active."}), 400
+
+    parsed = urlparse(active_cfg.esp32_stream_url)
+    if not parsed.hostname:
+        return jsonify({"error": "No valid ESP32-CAM IP address configured."}), 400
+
+    data = request.get_json(silent=True) or {}
+    if "state" in data:
+        raw_state = data["state"]
+        if isinstance(raw_state, str):
+            target_on = raw_state.strip().lower() in ("1", "true", "on")
+        else:
+            target_on = bool(raw_state)
+    else:
+        target_on = not flash_state
+
+    scheme = parsed.scheme or "http"
+    # Port 81 serves MJPEG stream; control endpoints (/flash, /capture) run on port 80
+    if parsed.port and parsed.port != 81:
+        flash_url = f"{scheme}://{parsed.hostname}:{parsed.port}/flash"
+    else:
+        flash_url = f"{scheme}://{parsed.hostname}/flash"
+
+    try:
+        resp = requests.get(flash_url, params={"state": "1" if target_on else "0"}, timeout=2.5)
+        if resp.status_code != 200:
+            return jsonify({"error": f"ESP32-CAM returned HTTP {resp.status_code} for Flash LED."}), 502
+
+        confirmed_on = target_on
+        try:
+            esp_json = resp.json()
+            if "flash" in esp_json:
+                confirmed_on = str(esp_json["flash"]).upper() == "ON"
+        except Exception:
+            pass
+
+        flash_state = confirmed_on
+        latest_telemetry["flash_on"] = flash_state
+        return jsonify({
+            "status": "ok",
+            "flash_on": flash_state,
+            "flash": "ON" if flash_state else "OFF",
+            "url": flash_url,
+        })
+    except Exception as e:
+        logger.warning("Failed to control ESP32 Flash LED at %s: %s", flash_url, e)
+        return jsonify({"error": f"Could not reach ESP32-CAM Flash LED at {flash_url}"}), 502
+
+
 @app.route("/api/camera_config", methods=["GET", "POST"])
 def api_camera_config():
     """Gets or updates the saved ESP32-CAM IP/URL and switches the live stream."""
-    global config, capture
+    global config, capture, flash_state
 
     if request.method == "GET":
         with capture_lock:
@@ -313,8 +376,10 @@ def api_camera_config():
     with capture_lock:
         capture = new_cap
 
+    flash_state = False
     latest_telemetry["fps"] = 0.0
     latest_telemetry["connected"] = False
+    latest_telemetry["flash_on"] = False
     latest_telemetry["source"] = new_config.source.upper()
     latest_telemetry["esp32_stream_url"] = new_config.esp32_stream_url
     latest_telemetry["active_url"] = new_config.esp32_stream_url
