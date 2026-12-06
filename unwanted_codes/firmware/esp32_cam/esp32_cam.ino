@@ -27,7 +27,7 @@
 // ==========================================
 // 1. WI-FI CREDENTIALS (CHANGE TO YOUR NETWORK)
 // ==========================================
-const char* ssid = "device";
+const char* ssid = "Device";
 const char* password = "123456789";
 
 // Global HTTP Server instances

@@ -63,10 +63,8 @@ if %ERRORLEVEL% NEQ 0 (
     echo.
     echo ==============================================================================
     echo  [SUCCESS] Environment setup complete!
-    echo  You can now run the system:
-    echo    - Double-click 'test_images.bat' to test sample currency images offline
-    echo    - Double-click 'run_dashboard.bat' for the Web Dashboard (http://localhost:5000)
-    echo    - Double-click 'run_app.bat' for the Desktop HUD window
+    echo  You can now start the Web Dashboard:
+    echo    - Double-click 'run_dashboard.bat' (http://localhost:5000)
     echo ==============================================================================
 )
 echo.

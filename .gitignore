@@ -22,10 +22,14 @@ snapshot_*.jpg
 # Large Model files (TFLite is kept for edge inference)
 models/*.keras
 models/*.h5
+unwanted_codes/models/*.keras
+unwanted_codes/models/*.h5
 
 # Generated dataset samples (regenerated automatically by train_model.py)
 dataset/genuine/**/*.jpg
 dataset/fake/*.jpg
+unwanted_codes/dataset/genuine/**/*.jpg
+unwanted_codes/dataset/fake/*.jpg
 !**/.gitkeep
 
 # OS generated files

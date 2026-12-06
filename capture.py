@@ -13,6 +13,7 @@ Features:
 import time
 import logging
 import threading
+from urllib.parse import urlparse
 from typing import Optional, Tuple, List
 import cv2
 import numpy as np
@@ -49,6 +50,7 @@ class UnifiedCapture:
         self._last_success_time = 0.0
         self._reconnect_interval = self.config.reconnect_interval_sec
         self._active_url = self.stream_url
+        self._last_error = ""
 
         self._start_capture()
 
@@ -61,15 +63,28 @@ class UnifiedCapture:
 
     def _get_candidate_urls(self) -> List[str]:
         """Returns candidate streaming endpoints in order of priority."""
-        url = self.stream_url.rstrip("/")
-        candidates = [self.stream_url]
+        parsed = urlparse(self.stream_url)
+        base = f"{parsed.scheme}://{parsed.hostname}" if parsed.hostname else self.stream_url.rstrip("/")
+        candidates: List[str] = []
 
-        # If base IP was provided without endpoint, add standard ESP32-CAM streaming endpoints
-        if ":81/stream" not in url and "/stream" not in url:
-            candidates.insert(0, f"{url}:81/stream")
-            candidates.insert(1, f"{url}/stream")
-            candidates.insert(2, f"{url}:81")
-            candidates.insert(3, f"{url}/capture")
+        has_stream_path = any(
+            tok in self.stream_url.lower()
+            for tok in (":81", "/stream", "/capture", "/video", ".mjpg")
+        )
+        if has_stream_path:
+            candidates.append(self.stream_url)
+
+        if base:
+            candidates.extend([
+                f"{base}:81/stream",
+                f"{base}/stream",
+                f"{base}:81",
+                f"{base}/capture",
+                f"{base}:8080/video",
+            ])
+
+        if not has_stream_path:
+            candidates.append(self.stream_url)
 
         # Deduplicate while preserving order
         seen = set()
@@ -113,35 +128,124 @@ class UnifiedCapture:
             logger.debug("OpenCV stream attempt failed for %s: %s", url, e)
         return False
 
-    def _http_stream_reader(self, url: str):
-        """Reads MJPEG multipart stream directly over HTTP using requests."""
-        logger.info("Starting direct HTTP stream consumer for: %s", url)
-        try:
-            resp = requests.get(url, stream=True, timeout=2.5)
-            if resp.status_code != 200:
-                return
+    def _decode_mjpeg_stream(self, resp: requests.Response, url: str) -> bool:
+        """Consumes a multipart MJPEG HTTP response and updates the latest frame."""
+        bytes_buf = bytearray()
+        received_any = False
 
-            bytes_buf = bytes()
+        try:
             for chunk in resp.iter_content(chunk_size=4096):
                 if not self._running:
                     break
-                bytes_buf += chunk
-                a = bytes_buf.find(b'\xff\xd8')  # JPEG start
-                b = bytes_buf.find(b'\xff\xd9')  # JPEG end
-                if a != -1 and b != -1 and b > a:
-                    jpg_data = bytes_buf[a:b+2]
-                    bytes_buf = bytes_buf[b+2:]
+                if not chunk:
+                    continue
+                bytes_buf.extend(chunk)
+                if len(bytes_buf) > 2_000_000:
+                    bytes_buf.clear()
+                    continue
+
+                while True:
+                    a = bytes_buf.find(b'\xff\xd8')  # JPEG SOI
+                    if a == -1:
+                        if len(bytes_buf) > 1:
+                            del bytes_buf[:-1]
+                        break
+                    if a > 0:
+                        del bytes_buf[:a]
+                    b = bytes_buf.find(b'\xff\xd9', 2)  # JPEG EOI after SOI
+                    if b == -1:
+                        break
+
+                    jpg_data = bytes(bytes_buf[:b + 2])
+                    del bytes_buf[:b + 2]
+
                     frame = cv2.imdecode(np.frombuffer(jpg_data, dtype=np.uint8), cv2.IMREAD_COLOR)
                     if frame is not None and frame.size > 0:
+                        if not received_any:
+                            logger.info("Connected to ESP32-CAM MJPEG stream: %s (%dx%d)", url, frame.shape[1], frame.shape[0])
+                        received_any = True
                         with self._lock:
                             self._latest_frame = frame
                             self._is_connected = True
                             self._last_success_time = time.time()
                             self._active_url = url
-        except Exception as e:
-            logger.debug("HTTP stream interrupted: %s", e)
+                            self._last_error = ""
+        finally:
             with self._lock:
                 self._is_connected = False
+
+        return received_any
+
+    def _poll_snapshot_stream(self, url: str) -> bool:
+        """Polls a single-JPEG endpoint (e.g. /capture) as a fallback live stream."""
+        received_any = False
+        session = requests.Session()
+        try:
+            while self._running:
+                resp = session.get(url, timeout=(2.5, 4.0))
+                if resp.status_code != 200:
+                    break
+                frame = cv2.imdecode(np.frombuffer(resp.content, dtype=np.uint8), cv2.IMREAD_COLOR)
+                if frame is None or frame.size == 0:
+                    break
+                if not received_any:
+                    logger.info("Connected to ESP32-CAM snapshot endpoint: %s", url)
+                received_any = True
+                with self._lock:
+                    self._latest_frame = frame
+                    self._is_connected = True
+                    self._last_success_time = time.time()
+                    self._active_url = url
+                    self._last_error = ""
+                time.sleep(0.06)
+        finally:
+            session.close()
+            with self._lock:
+                self._is_connected = False
+        return received_any
+
+    def _http_stream_reader(self, url: str) -> bool:
+        """Reads MJPEG stream or snapshot fallback over a single properly-closed HTTP connection."""
+        logger.info("Probing HTTP camera endpoint: %s", url)
+        with self._lock:
+            self._active_url = url
+        try:
+            with requests.get(url, stream=True, timeout=(2.5, 4.0)) as resp:
+                if resp.status_code != 200:
+                    msg = f"HTTP {resp.status_code}"
+                    logger.warning("Endpoint %s returned %s", url, msg)
+                    with self._lock:
+                        self._last_error = msg
+                    return False
+
+                ctype = resp.headers.get("Content-Type", "").lower()
+                if "text/html" in ctype:
+                    msg = "Received HTML page instead of video"
+                    logger.warning("Endpoint %s skipped: %s", url, msg)
+                    with self._lock:
+                        self._last_error = msg
+                    return False
+
+                if "image/jpeg" in ctype:
+                    frame = cv2.imdecode(np.frombuffer(resp.content, dtype=np.uint8), cv2.IMREAD_COLOR)
+                    if frame is None or frame.size == 0:
+                        return False
+                    with self._lock:
+                        self._latest_frame = frame
+                        self._is_connected = True
+                        self._last_success_time = time.time()
+                        self._active_url = url
+                        self._last_error = ""
+                    return self._poll_snapshot_stream(url)
+
+                return self._decode_mjpeg_stream(resp, url)
+        except Exception as e:
+            err_msg = str(e).split("\n")[0][:68]
+            logger.warning("HTTP stream failed for %s: %s", url, err_msg)
+            with self._lock:
+                self._is_connected = False
+                self._last_error = err_msg
+            return False
 
     def _open_webcam(self) -> bool:
         """Opens laptop webcam."""
@@ -205,37 +309,35 @@ class UnifiedCapture:
                     if not self._running:
                         break
 
-                    # Method A: Try OpenCV VideoCapture
-                    if self._open_stream_cv(url):
-                        connected = True
-                        while self._running and self._is_connected:
-                            try:
-                                ret, frame = self._cap.read()
-                                if ret and frame is not None and frame.size > 0:
-                                    with self._lock:
-                                        self._latest_frame = frame
-                                        self._is_connected = True
-                                        self._last_success_time = time.time()
-                                else:
+                    # Method A: Direct single-socket HTTP MJPEG / snapshot stream
+                    if url.startswith(("http://", "https://")):
+                        if self._http_stream_reader(url):
+                            connected = True
+                            break
+
+                    # Method B: OpenCV VideoCapture fallback (non-HTTP or alternate stream codec)
+                    if self._running and (not url.startswith(("http://", "https://")) or not self._last_error):
+                        if self._open_stream_cv(url):
+                            connected = True
+                            while self._running and self._is_connected:
+                                try:
+                                    ret, frame = self._cap.read()
+                                    if ret and frame is not None and frame.size > 0:
+                                        with self._lock:
+                                            self._latest_frame = frame
+                                            self._is_connected = True
+                                            self._last_success_time = time.time()
+                                            self._last_error = ""
+                                    else:
+                                        with self._lock:
+                                            self._is_connected = False
+                                        break
+                                except Exception:
                                     with self._lock:
                                         self._is_connected = False
                                     break
-                            except Exception:
-                                with self._lock:
-                                    self._is_connected = False
-                                break
-                            time.sleep(0.01)
-
-                    # Method B: Fallback to Direct HTTP MJPEG Reader
-                    if not connected and self._running:
-                        try:
-                            # Quick probe to see if host is responsive
-                            r = requests.get(url, stream=True, timeout=1.2)
-                            if r.status_code == 200:
-                                self._http_stream_reader(url)
-                                connected = True
-                        except Exception:
-                            pass
+                                time.sleep(0.01)
+                            break
 
                 if not connected:
                     with self._lock:
@@ -263,20 +365,25 @@ class UnifiedCapture:
             c = int(25 + 30 * (y / self.target_height))
             frame[y, :] = (c, c, int(c * 1.3))
 
+        with self._lock:
+            active_url = self._active_url
+            last_err = self._last_error
+
         msg = f"Connecting to {self.source.upper()}..."
-        sub = self._active_url if self.source == "esp32" else f"Cam Index: {self.camera_index}"
+        sub = active_url if self.source == "esp32" else f"Cam Index: {self.camera_index}"
+        hint = last_err if last_err else "Checking stream endpoints & retrying..."
 
         cv2.putText(
-            frame, msg, (40, self.target_height // 2 - 20),
+            frame, msg, (40, self.target_height // 2 - 25),
             cv2.FONT_HERSHEY_SIMPLEX, 0.75, (0, 200, 255), 2, cv2.LINE_AA
         )
         cv2.putText(
-            frame, sub, (40, self.target_height // 2 + 20),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.55, (180, 180, 180), 1, cv2.LINE_AA
+            frame, sub, (40, self.target_height // 2 + 15),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.55, (200, 200, 200), 1, cv2.LINE_AA
         )
         cv2.putText(
-            frame, "Checking candidate endpoints & retrying...", (40, self.target_height // 2 + 55),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.45, (120, 120, 120), 1, cv2.LINE_AA
+            frame, hint[:64], (40, self.target_height // 2 + 50),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.45, (140, 160, 180), 1, cv2.LINE_AA
         )
         return frame
 

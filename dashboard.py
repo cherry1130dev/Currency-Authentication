@@ -56,8 +56,18 @@ def generate_frames():
 
     while True:
         ret, frame = capture.read()
-        if not ret or frame is None:
+        if frame is None:
             time.sleep(0.04)
+            continue
+
+        if not ret:
+            latest_telemetry["fps"] = 0.0
+            latest_telemetry["source"] = config.source.upper()
+            ret_enc, buffer = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+            if ret_enc:
+                yield (b'--frame\r\n'
+                       b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
+            time.sleep(0.25)
             continue
 
         fps_counter += 1
